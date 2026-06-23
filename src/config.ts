@@ -2,6 +2,8 @@ import 'dotenv/config';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import { loadInstanceIdentity, type InstanceIdentity } from './cluster/identity.js';
+import type { ProviderConfig } from './engines/providers.js';
 
 /** Agent engine backing a bot. */
 export type EngineName = 'claude' | 'kimi' | 'codex';
@@ -17,6 +19,14 @@ export interface BotConfigBase {
   ttsVoice?: string;
   /** Agent engine. Defaults to 'claude' for backward compatibility. */
   engine?: EngineName;
+  /**
+   * Optional LLM provider override (M3). Lets a bot point its underlying CLI
+   * (claude / codex / kimi) at a non-default backend — OpenAI, DeepSeek, Kimi,
+   * Qwen, Minimax, or a `custom` OpenAI-compatible endpoint. When absent,
+   * engines keep their current behavior (read auth from env / built-in CLI
+   * defaults). Resolution happens via `resolveProvider()` in `engines/providers.ts`.
+   */
+  provider?: ProviderConfig;
   claude: {
     defaultWorkingDirectory: string;
     maxTurns: number | undefined;
@@ -110,6 +120,7 @@ export interface PeerConfig {
 }
 
 export interface AppConfig {
+  instance: InstanceIdentity;
   feishuBots: BotConfig[];
   telegramBots: TelegramBotConfig[];
   webBots: BotConfigBase[];
@@ -134,6 +145,8 @@ export interface AppConfig {
     secret: string;
     adminToken?: string;
     readerToken?: string;
+    instanceToken?: string;
+    namespace: string;
   };
   /** Peer MetaBot instances for cross-instance bot discovery and task delegation. */
   peers: PeerConfig[];
@@ -187,6 +200,8 @@ interface EngineJsonFields {
   engine?: EngineName;
   kimi?: KimiJsonConfig;
   codex?: CodexJsonConfig;
+  /** LLM provider override (M3). See `BotConfigBase.provider`. */
+  provider?: ProviderConfig;
 }
 
 export interface FeishuBotJsonEntry extends EngineJsonFields {
@@ -224,6 +239,7 @@ function feishuBotFromJson(entry: FeishuBotJsonEntry): BotConfig {
     ...(entry.engine ? { engine: entry.engine } : {}),
     ...(entry.kimi ? { kimi: entry.kimi } : {}),
     ...(codex ? { codex } : {}),
+    ...(entry.provider ? { provider: entry.provider } : {}),
     feishu: {
       appId: entry.feishuAppId,
       appSecret: entry.feishuAppSecret,
@@ -265,6 +281,7 @@ function telegramBotFromJson(entry: TelegramBotJsonEntry): TelegramBotConfig {
     ...(entry.engine ? { engine: entry.engine } : {}),
     ...(entry.kimi ? { kimi: entry.kimi } : {}),
     ...(codex ? { codex } : {}),
+    ...(entry.provider ? { provider: entry.provider } : {}),
     telegram: {
       botToken: entry.telegramBotToken,
     },
@@ -303,6 +320,7 @@ export function webBotFromJson(entry: WebBotJsonEntry): BotConfigBase {
     ...(entry.engine ? { engine: entry.engine } : {}),
     ...(entry.kimi ? { kimi: entry.kimi } : {}),
     ...(codex ? { codex } : {}),
+    ...(entry.provider ? { provider: entry.provider } : {}),
     claude: buildClaudeConfig(entry),
   };
 }
@@ -331,6 +349,7 @@ function wechatBotFromJson(entry: WechatBotJsonEntry): WechatBotConfig {
     ...(entry.engine ? { engine: entry.engine } : {}),
     ...(entry.kimi ? { kimi: entry.kimi } : {}),
     ...(codex ? { codex } : {}),
+    ...(entry.provider ? { provider: entry.provider } : {}),
     wechat: {
       ilinkBaseUrl: entry.ilinkBaseUrl,
       botToken: entry.wechatBotToken,
@@ -547,6 +566,12 @@ export function loadAppConfig(): AppConfig {
   const memorySecret = process.env.MEMORY_SECRET || process.env.API_SECRET || '';
   const memoryAdminToken = process.env.MEMORY_ADMIN_TOKEN || undefined;
   const memoryReaderToken = process.env.MEMORY_TOKEN || undefined;
+  const instance = loadInstanceIdentity();
+  const memoryInstanceToken = process.env.MEMORY_INSTANCE_TOKEN || process.env.METABOT_MEMORY_TOKEN || undefined;
+
+  process.env.METABOT_INSTANCE_ID = instance.instanceId;
+  process.env.METABOT_INSTANCE_NAME = instance.instanceName;
+  process.env.METABOT_MEMORY_NAMESPACE = instance.memoryNamespace;
 
   // Parse peers from JSON config and/or env vars
   const peers: PeerConfig[] = [];
@@ -570,8 +595,20 @@ export function loadAppConfig(): AppConfig {
       }
     }
   }
+  if (instance.clusterUrl && instance.discoveryMode !== 'off') {
+    const url = instance.clusterUrl.replace(/\/+$/, '');
+    if (!peers.some((p) => p.url === url)) {
+      const name = instance.clusterId || url.replace(/^https?:\/\//, '').replace(/[:.]/g, '-');
+      peers.push({
+        name,
+        url,
+        secret: process.env.METABOT_CLUSTER_SECRET || undefined,
+      });
+    }
+  }
 
   return {
+    instance,
     feishuBots,
     telegramBots,
     webBots,
@@ -592,6 +629,8 @@ export function loadAppConfig(): AppConfig {
       secret: memorySecret,
       adminToken: memoryAdminToken,
       readerToken: memoryReaderToken,
+      instanceToken: memoryInstanceToken,
+      namespace: instance.memoryNamespace,
     },
     peers,
   };

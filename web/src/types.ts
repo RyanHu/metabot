@@ -74,6 +74,8 @@ export interface BotInfo {
   engine?: 'claude' | 'kimi' | 'codex';
   model?: string;
   workingDirectory: string;
+  /** Optional provider override (anthropic/openai/deepseek/kimi/qwen/minimax/custom). */
+  providerName?: 'anthropic' | 'openai' | 'deepseek' | 'kimi' | 'qwen' | 'minimax' | 'custom';
 }
 
 export interface FileAttachment {
@@ -212,5 +214,5 @@ export type WSOutgoingMessage =
   | { type: 'stop_asr' }
   | { type: 'ping' };
 
-export type ActiveView = 'chat' | 'memory' | 'voice' | 'settings' | 'team';
+export type ActiveView = 'chat' | 'memory' | 'voice' | 'settings' | 'team' | 'vibe' | 'llm-subs';
 export type Theme = 'dark' | 'light';

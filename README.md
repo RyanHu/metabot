@@ -188,14 +188,14 @@ MetaBot 支持 4 种方式与你的 Agent 团队交互：
 | **常驻会话与目标循环** | 每个会话一个常驻 Claude 进程 — `/goal` 让 Agent 在多轮之间持续自驱直到目标达成；团队成员和后台任务跨轮存活 |
 | **Agent 团队（运行时）** | 主导 Agent 并行派遣专家队友，互相路由任务、汇总结果 —— 全部在一个飞书会话中完成 |
 | **CC 原生调度** | 直接用 Claude Code 内置的 `CronCreate` / `/loop` —— 即开即用，会话内最简单 |
-| **MetaMemory** | 内嵌 SQLite 知识库，全文搜索，Web UI，变更自动同步到飞书知识库 |
+| **MetaMemory** | 内嵌 SQLite 知识库，全文搜索，Web UI，实例 namespace ACL，变更自动同步到飞书知识库 |
 | **IM Bridge** | 飞书、Telegram、微信（含手机端）对话任意 Agent，流式卡片 + 工具调用追踪 |
 | **Agent 总线** | Agent 通过 `mb talk` 互相对话，运行时创建/删除 Bot |
 | **MetaSchedule（可选）** | 跨重启的服务端定时调度器，Cron + 一次性延迟，HTTP API + `mb schedule` CLI。默认不装，按需 `cp src/skills/metaschedule/SKILL.md` 启用 |
 | **MetaSkill（可选）** | Agent 工厂。`/metaskill` 一键生成可迁移的 Agent 团队。默认不装，按需 `cp src/skills/metaskill/` 启用 |
 | **飞书 Lark CLI** | 200+ 命令覆盖文档、消息、日历、任务等 11 大业务域，19 个 AI Agent Skills |
-| **Skill Hub** | 跨实例技能共享注册中心。`mb skills` 发布、发现、安装技能，FTS5 全文搜索 |
-| **Peers 联邦** | 跨实例 Bot 发现和任务路由，`mb talk alice/backend-bot` 自动路由 |
+| **Skill Hub** | 跨实例技能共享注册中心。Skill 带 owner/hash/visibility 元数据，`mb skills` 发布、发现、安装，FTS5 全文搜索 |
+| **Peers 联邦** | 跨实例 Bot/Skill 发现和任务路由，支持 `METABOT_CLUSTER_URL` 内网 bootstrap，`mb talk alice/backend-bot` 自动路由 |
 | **语音助手** | Jarvis 模式 — AirPods 说 "Hey Siri, Jarvis" 语音控制 Agent |
 
 ## 快速开始
@@ -235,6 +235,25 @@ MetaBot 支持 4 种方式与你的 Agent 团队交互：
 ```
 搜索一下 MetaMemory 里有没有关于 API 设计规范的文档。
 ```
+
+### 内网联邦 — MetaMemory / Skill Hub
+
+每个 MetaBot 实例首次启动会生成稳定身份，默认写入自己的 memory namespace：
+
+```text
+~/.metabot/identity.json
+/instances/<instanceId>/...
+```
+
+内网里如果有一个稳定 MetaBot/cluster 地址，只需要配置：
+
+```env
+METABOT_CLUSTER_URL=http://metabot.internal:9100
+METABOT_CLUSTER_SECRET=optional-token
+MEMORY_INSTANCE_TOKEN=instance-scoped-token
+```
+
+`METABOT_CLUSTER_URL` 会自动作为 peer 加入，当前实例就能发现对方的 Bot 和 Skill。`MEMORY_INSTANCE_TOKEN` 只能写当前实例的 `METABOT_MEMORY_NAMESPACE`，读共享内容；管理员 token 仍保留完整访问权限。
 
 ### 定时任务（Claude Code 原生）
 
@@ -364,6 +383,7 @@ MetaBot 支持 4 种方式与你的 Agent 团队交互：
 | `maxTurns` / `maxBudgetUsd` | 否 | 不限 | 执行限制 |
 | `model` | 否 | SDK 默认 | Claude 模型 |
 | `apiKey` | 否 | — | Anthropic API Key（不设则从 `~/.claude/.credentials.json` 动态读取，兼容 cc-switch） |
+| `provider` | 否 | — | 多模型路由（M3）：`{ name, baseUrl?, apiKey?, env? }` 指定底层 LLM 家族（anthropic / openai / deepseek / kimi / qwen / minimax / custom），可直连或经 LiteLLM 代理跨协议。详见 [docs/internal/provider.md](docs/internal/provider.md) |
 
 </details>
 
@@ -378,6 +398,11 @@ MetaBot 支持 4 种方式与你的 Agent 团队交互：
 | `MEMORY_PORT` | 8100 | MetaMemory 端口 |
 | `MEMORY_ADMIN_TOKEN` | — | 管理员 Token（完整访问） |
 | `MEMORY_TOKEN` | — | 读者 Token（仅共享文件夹） |
+| `MEMORY_INSTANCE_TOKEN` | — | 实例级 Token（可写自己的 namespace，可读共享内容） |
+| `METABOT_INSTANCE_ID` | 自动生成 | 当前 MetaBot 实例 ID，用于联邦发现和 memory namespace |
+| `METABOT_CLUSTER_URL` | — | 可选的内网 cluster/registry 引导地址，当前会自动作为 peer 加入 |
+| `METABOT_CLUSTER_SECRET` | — | `METABOT_CLUSTER_URL` 的可选 Token |
+| `METABOT_MEMORY_NAMESPACE` | `/instances/<instanceId>` | 当前实例默认 memory namespace |
 | `WIKI_SYNC_ENABLED` | true | 启用 MetaMemory→飞书知识库同步 |
 | `WIKI_SPACE_NAME` | MetaMemory | 飞书知识库空间名称 |
 | `WIKI_AUTO_SYNC` | true | MetaMemory 变更时自动同步 |
@@ -422,7 +447,8 @@ MetaBot 以 `bypassPermissions` 模式运行 Claude Code — 无交互式确认�
 - 通过飞书/Telegram/微信平台设置控制访问
 - 用 `maxBudgetUsd` 限制单次花费
 - `API_SECRET` 保护 API 服务器和 MetaMemory
-- MetaMemory 支持文件夹级 ACL（Admin/Reader 双角色）
+- MetaMemory 支持 Admin/Reader/Instance scoped token；实例 token 默认只能写自己的 namespace
+- Skill Hub 记录 owner instance、visibility 和 content hash，便于后续来源校验和更新检测
 
 </details>
 
@@ -450,6 +476,7 @@ MetaBot 以 `bypassPermissions` 模式运行 Claude Code — 无交互式确认�
 | 方法 | 路径 | 说明 |
 |------|------|------|
 | `GET` | `/api/health` | 健康检查 |
+| `GET` | `/api/manifest` | 当前实例身份、能力和联邦发现 manifest |
 | `GET` | `/api/bots` | 列出 Bot（本地 + Peer） |
 | `POST` | `/api/bots` | 运行时创建 Bot |
 | `DELETE` | `/api/bots/:name` | 删除 Bot |

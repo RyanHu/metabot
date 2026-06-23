@@ -78,6 +78,15 @@ export interface CardState {
   pendingQuestion?: PendingQuestion;
   /** Primary model used (e.g. "claude-opus-4-7") */
   model?: string;
+  /**
+   * Hostname of the LLM backend the bot is wired to (e.g. "api.anthropic.com",
+   * "127.0.0.1:9100", "ark.cn-beijing.volces.com"). Surfaced in the card
+   * footer so bots routed through a custom provider make actual routing
+   * visible — without this you can't tell whether env injection / relay
+   * routing actually took effect (Anthropic-compat upstreams all self-report
+   * `claude-opus-4-7` as model).
+   */
+  providerHost?: string;
   /** Total input+output tokens consumed */
   totalTokens?: number;
   /** Context window size of the primary model */

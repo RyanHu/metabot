@@ -58,7 +58,14 @@ async function startFeishuBot(botConfig: BotConfig, logger: Logger, memoryServer
 
   // Create sender and bridge (FeishuSenderAdapter wraps the Feishu-specific MessageSender)
   const rawSender = new MessageSender(client, botLogger);
-  const sender = new FeishuSenderAdapter(rawSender);
+  let providerHost: string | undefined;
+  if (botConfig.provider?.baseUrl) {
+    try { providerHost = new URL(botConfig.provider.baseUrl).host; } catch { /* keep undefined */ }
+  }
+  if (!providerHost) {
+    providerHost = 'api.anthropic.com';
+  }
+  const sender = new FeishuSenderAdapter(rawSender, providerHost);
   const bridge = new MessageBridge(botConfig, botLogger, sender, memoryServerUrl, memorySecret);
 
   // Create event dispatcher wired to the bridge
@@ -106,6 +113,9 @@ async function main() {
   // Ensure MEMORY_SECRET env var is available for Claude subprocesses (used by metamemory skill)
   if (appConfig.memory.secret && !process.env.MEMORY_SECRET) {
     process.env.MEMORY_SECRET = appConfig.memory.secret;
+  }
+  if (appConfig.memory.instanceToken && !process.env.MEMORY_INSTANCE_TOKEN) {
+    process.env.MEMORY_INSTANCE_TOKEN = appConfig.memory.instanceToken;
   }
 
   const feishuCount = appConfig.feishuBots.length;
@@ -215,6 +225,9 @@ async function main() {
       secret: appConfig.memory.secret || undefined,
       adminToken: appConfig.memory.adminToken,
       readerToken: appConfig.memory.readerToken,
+      instanceToken: appConfig.memory.instanceToken,
+      instanceId: appConfig.instance.instanceId,
+      memoryNamespace: appConfig.memory.namespace,
       logger,
     });
   }
@@ -286,6 +299,7 @@ async function main() {
     peerManager,
     memoryServerUrl: appConfig.memoryServerUrl,
     memoryAuthToken: appConfig.memory.adminToken || appConfig.memory.readerToken || appConfig.memory.secret || undefined,
+    instance: appConfig.instance,
     sessionRegistry,
   });
 

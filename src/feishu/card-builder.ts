@@ -198,7 +198,10 @@ export function buildCard(state: CardState): string {
       if (state.model) {
         // Strip the claude- prefix (claude-opus-4-7 → opus-4-7) but keep the
         // full Kimi model name since e.g. `for-coding` loses too much context.
-        parts.push(state.model.replace(/^claude-/, ''));
+        const m = state.model.replace(/^claude-/, '');
+        parts.push(state.providerHost ? `${m} @ ${state.providerHost}` : m);
+      } else if (state.providerHost) {
+        parts.push(`@ ${state.providerHost}`);
       }
       if (state.durationMs !== undefined) {
         parts.push(`${(state.durationMs / 1000).toFixed(1)}s`);
