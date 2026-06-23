@@ -15,14 +15,22 @@ const USE_V2 = process.env.CARD_SCHEMA_V2 !== 'false';
  * Handles card building (CardState → Feishu JSON) internally.
  */
 export class FeishuSenderAdapter implements IMessageSender {
-  constructor(private sender: MessageSender) {}
+  constructor(private sender: MessageSender, private providerHost?: string) {}
+  private patch(state: CardState): CardState {
+    if (this.providerHost && state.providerHost === undefined) {
+      return { ...state, providerHost: this.providerHost };
+    }
+    return state;
+  }
 
   async sendCard(chatId: string, state: CardState): Promise<string | undefined> {
-    return this.sender.sendCard(chatId, USE_V2 ? buildCardV2(state) : buildCard(state));
+    const s = this.patch(state);
+    return this.sender.sendCard(chatId, USE_V2 ? buildCardV2(s) : buildCard(s));
   }
 
   async updateCard(messageId: string, state: CardState): Promise<boolean> {
-    return this.sender.updateCard(messageId, USE_V2 ? buildCardV2(state) : buildCard(state));
+    const s = this.patch(state);
+    return this.sender.updateCard(messageId, USE_V2 ? buildCardV2(s) : buildCard(s));
   }
 
   /**
@@ -41,11 +49,11 @@ export class FeishuSenderAdapter implements IMessageSender {
    * See memory: bug-feishu-v2-mobile-action-buttons.
    */
   async sendQuestionCard(chatId: string, state: CardState): Promise<string | undefined> {
-    return this.sender.sendCard(chatId, buildCard(state));
+    return this.sender.sendCard(chatId, buildCard(this.patch(state)));
   }
 
   async updateQuestionCard(messageId: string, state: CardState): Promise<boolean> {
-    return this.sender.updateCard(messageId, buildCard(state));
+    return this.sender.updateCard(messageId, buildCard(this.patch(state)));
   }
 
   async sendTextNotice(chatId: string, title: string, content: string, color: string = 'blue'): Promise<void> {

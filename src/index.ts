@@ -58,7 +58,14 @@ async function startFeishuBot(botConfig: BotConfig, logger: Logger, memoryServer
 
   // Create sender and bridge (FeishuSenderAdapter wraps the Feishu-specific MessageSender)
   const rawSender = new MessageSender(client, botLogger);
-  const sender = new FeishuSenderAdapter(rawSender);
+  let providerHost: string | undefined;
+  if (botConfig.provider?.baseUrl) {
+    try { providerHost = new URL(botConfig.provider.baseUrl).host; } catch { /* keep undefined */ }
+  }
+  if (!providerHost) {
+    providerHost = 'api.anthropic.com';
+  }
+  const sender = new FeishuSenderAdapter(rawSender, providerHost);
   const bridge = new MessageBridge(botConfig, botLogger, sender, memoryServerUrl, memorySecret);
 
   // Create event dispatcher wired to the bridge

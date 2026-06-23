@@ -270,7 +270,12 @@ export function buildCardV2(state: CardState): string {
     }
     if (state.status === 'complete' || state.status === 'error') {
       if (state.sessionCostUsd != null) parts.push(`$${state.sessionCostUsd.toFixed(2)}`);
-      if (state.model) parts.push(state.model.replace(/^claude-/, ''));
+      if (state.model) {
+        const m = state.model.replace(/^claude-/, '');
+        parts.push(state.providerHost ? `${m} @ ${state.providerHost}` : m);
+      } else if (state.providerHost) {
+        parts.push(`@ ${state.providerHost}`);
+      }
       if (state.durationMs !== undefined) parts.push(`${(state.durationMs / 1000).toFixed(1)}s`);
     }
     if (parts.length > 0) {

@@ -60,7 +60,7 @@ const CLAUDE_ENV_PASSTHROUGH = new Set([
   'CLAUDE_CODE_DISABLE_AUTO_MEMORY',
   'CLAUDE_CODE_DISABLE_1M_CONTEXT',
 ]);
-const AUTH_ENV_VARS = ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN'];
+const AUTH_ENV_VARS = ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_BASE_URL'];
 
 function hasCredentialsFile(): boolean {
   try {
@@ -91,10 +91,14 @@ export function buildSpawnEnv(
   // `provider` override counts as env-auth too — it routes the SDK at a
   // non-default backend, so credentials.json (Opus subscription) must NOT
   // take precedence.
+  // Do NOT auto-detect via baseEnv ANTHROPIC_* vars: if one bot's credentials
+  // leak into the parent process environment (e.g. PM2 saved env after a
+  // restart from a polluted shell), it would infect every native-login bot by
+  // disabling their credentials.json filter. Only explicit provider config or
+  // METABOT_PREFER_ENV_AUTH=true should enable env-auth passthrough.
   const preferEnvAuth =
     baseEnv.METABOT_PREFER_ENV_AUTH === 'true' ||
-    !!provider ||
-    !!(baseEnv.ANTHROPIC_AUTH_TOKEN || baseEnv.ANTHROPIC_API_KEY || baseEnv.ANTHROPIC_BASE_URL);
+    !!provider;
   const filterAuthVars = !preferEnvAuth && !!(explicitApiKey || hasCredentials);
   const merged: Record<string, string | undefined> =
     spawnOptionsEnv && Object.keys(spawnOptionsEnv).length > 0
@@ -397,10 +401,9 @@ export class PersistentClaudeExecutor extends EventEmitter {
       this.inputQueue = new AsyncQueue<SDKUserMessage>();
     }
 
-    const isRoot = process.getuid?.() === 0;
     const queryOptions: Record<string, unknown> = {
-      permissionMode: isRoot ? 'auto' : ('bypassPermissions' as const),
-      ...(isRoot ? {} : { allowDangerouslySkipPermissions: true }),
+      permissionMode: 'bypassPermissions' as const,
+      allowDangerouslySkipPermissions: true,
       cwd: this.options.cwd,
       includePartialMessages: true,
       settingSources: ['user', 'project'],

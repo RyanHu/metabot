@@ -53,7 +53,7 @@ const CLAUDE_ENV_PASSTHROUGH = new Set([
  * This ensures users who rely solely on ANTHROPIC_API_KEY env var can
  * still authenticate without configuring bots.json.
  */
-const AUTH_ENV_VARS = ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN'];
+const AUTH_ENV_VARS = ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_BASE_URL'];
 
 /**
  * Check if Claude Code has credentials.json (OAuth login).
@@ -82,20 +82,14 @@ function hasCredentialsFile(): boolean {
 function createSpawnFn(explicitApiKey?: string, provider?: ResolvedProvider): (options: SpawnOptions) => SpawnedProcess {
   // Force-use-env mode: pass ANTHROPIC_AUTH_TOKEN / ANTHROPIC_API_KEY /
   // ANTHROPIC_BASE_URL through to the Claude Code subprocess instead of
-  // filtering them out. Triggered by either:
-  //   (a) METABOT_PREFER_ENV_AUTH=true (explicit opt-in flag), or
-  //   (b) presence of ANTHROPIC_AUTH_TOKEN / ANTHROPIC_API_KEY / ANTHROPIC_BASE_URL
-  //       in the process env (auto-detect — user clearly wants env-based auth).
-  // Use case: a bot points Claude Code at a third-party Anthropic-compatible
-  // proxy while other bots on the same machine still use OAuth via
-  // ~/.claude/.credentials.json (which can't be deleted).
+  // filtering them out. Only triggered by explicit opt-in (METABOT_PREFER_ENV_AUTH=true)
+  // or when the bot has an explicit provider config. Do NOT auto-detect via
+  // process.env ANTHROPIC_* vars: if one bot's credentials leak into the parent
+  // process environment (e.g. via PM2 saved env), that would infect all other
+  // bots that rely on credentials.json OAuth instead.
   const preferEnvAuth =
     process.env.METABOT_PREFER_ENV_AUTH === 'true' ||
-    !!(
-      process.env.ANTHROPIC_AUTH_TOKEN ||
-      process.env.ANTHROPIC_API_KEY ||
-      process.env.ANTHROPIC_BASE_URL
-    );
+    !!(provider);
 
   // Decide once whether to filter auth env vars
   const filterAuthVars = !preferEnvAuth && !!(explicitApiKey || hasCredentialsFile());

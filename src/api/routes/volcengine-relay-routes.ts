@@ -150,7 +150,10 @@ export async function handleVolcengineRelayRoutes(
 
   res.statusCode = upstream.status;
   upstream.headers.forEach((value, key) => {
-    if (['connection', 'keep-alive', 'transfer-encoding'].includes(key.toLowerCase())) return;
+    // Strip hop-by-hop headers and content-encoding: Node fetch() auto-decompresses
+    // gzip/br/deflate, so forwarding content-encoding would cause the Claude SDK to
+    // attempt a second decompression pass, producing ZlibError.
+    if (['connection', 'keep-alive', 'transfer-encoding', 'content-encoding'].includes(key.toLowerCase())) return;
     try { res.setHeader(key, value); } catch { /* ignore unsettable */ }
   });
 
